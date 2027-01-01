@@ -2,6 +2,7 @@ const app=document.getElementById('app');
 const KEY='gifted-practice-v1';
 let S={seen:{},stats:{},miss:[],mocks:[],mock:null};
 try{S={...S,...JSON.parse(localStorage.getItem(KEY))}}catch(e){}
+S.miss=S.miss.filter(g=>g[0]!='a'); // old word questions no longer exist
 const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}};
 let run=null,timer=null,asked=0;
 
@@ -10,20 +11,36 @@ function btn(text,fn,cls){const b=el('button',cls,text);b.onclick=fn;return b}
 function show(...n){app.replaceChildren(...n.filter(Boolean));scrollTo(0,0)}
 
 const NAMES=['circle','square','triangle','diamond'],DIRS=['up','right','down','left'];
+const poly=(n,r=10)=>Array.from({length:n},(_,i)=>{const a=2*Math.PI*i/n-Math.PI/2;return`${(12+r*Math.cos(a)).toFixed(1)},${(12+r*Math.sin(a)).toFixed(1)}`}).join(' ');
+const SHAPES=['<circle cx="12" cy="12" r="9"/>','<rect x="4" y="4" width="16" height="16"/>','<path d="M12 3 22 20H2Z"/>','<path d="M12 2 21 12 12 22 3 12Z"/>'];
 function svg(x,size){const s=document.createElementNS('http://www.w3.org/2000/svg','svg');s.setAttribute('viewBox','0 0 24 24');s.setAttribute('width',size);s.setAttribute('height',size);s.setAttribute('role','img');
- let d,fill='currentColor';
- if(x.d!==undefined){s.setAttribute('aria-label','arrow '+DIRS[x.d]);d=`<path transform="rotate(${x.d*90} 12 12)" d="M12 2 22 12h-6v10H8V12H2Z"/>`}
- else{s.setAttribute('aria-label',(x.f?'black ':'white ')+NAMES[x.s]);d=['<circle cx="12" cy="12" r="9"/>','<rect x="4" y="4" width="16" height="16"/>','<path d="M12 3 22 20H2Z"/>','<path d="M12 2 21 12 12 22 3 12Z"/>'][x.s];if(!x.f)fill='none'}
- s.innerHTML=`<g fill="${fill}" stroke="currentColor" stroke-width="2.2">${d}</g>`;return s}
+ let d,fill=x.f===0?'none':'currentColor',label,op=1;
+ if(x.d!==undefined){label='arrow '+DIRS[x.d];fill='currentColor';d=`<path transform="rotate(${x.d*90} 12 12)" d="M12 2 22 12h-6v10H8V12H2Z"/>`}
+ else if(x.p!==undefined){label=['white','black','grey'][x.f]+' shape with '+x.p+' sides';d=`<polygon points="${poly(x.p)}"/>`;if(x.f==2)op=.4}
+ else{label=(x.f?'black ':'white ')+NAMES[x.s];d=SHAPES[x.s];
+  if(x.dot!==undefined){label+=', dot '+DIRS[x.dot];const[cx,cy]=[[12,2.5],[21.5,12],[12,21.5],[2.5,12]][x.dot];
+   d=`<g transform="translate(5.4 5.4) scale(.55)">${d}</g>`;s.innerHTML=`<g fill="${fill}" stroke="currentColor" stroke-width="2.2">${d}</g><circle cx="${cx}" cy="${cy}" r="2.4" fill="currentColor"/>`;s.setAttribute('aria-label',label);return s}}
+ s.setAttribute('aria-label',label);s.innerHTML=`<g fill="${fill}" fill-opacity="${op}" stroke="currentColor" stroke-width="2.2">${d}</g>`;return s}
+// checkered squares keep their own colours so they look the same in dark mode
+function squares(rows,size,hole){const s=document.createElementNS('http://www.w3.org/2000/svg','svg'),w=rows[0].length,h=rows.length;s.setAttribute('viewBox',`-.05 -.05 ${w+.1} ${h+.1}`);s.setAttribute('width',w*size);s.setAttribute('height',h*size);s.setAttribute('role','img');
+ s.setAttribute('aria-label','squares, rows '+rows.map(r=>[...r].join('')).join(' / ')+' (0 white, 1 black, 2 grey)');
+ s.innerHTML=rows.map((r,y)=>[...r].map((v,x)=>hole&&x>=hole.x&&x<hole.x+hole.w&&y>=hole.y&&y<hole.y+hole.h?'':`<rect x="${x}" y="${y}" width="1" height="1" fill="${['#fff','#1f2733','#a3abb8'][v]}" stroke="#6b7385" stroke-width=".05"/>`).join('')).join('');
+ if(hole)s.innerHTML+=`<rect x="${hole.x}" y="${hole.y}" width="${hole.w}" height="${hole.h}" fill="none" stroke="currentColor" stroke-width=".12" stroke-dasharray=".25 .2"/>`;return s}
 const cellEl=(c,size=26)=>{const n=c.length;return el('div','cell',...c.map(x=>svg(x,n>3?16:n>2?20:size)))};
 
 function question(q){const box=el('div','q',el('p','',q.t));
  if(q.tri){box.append(el('div','tri',...q.tri.map(([a,b,c])=>{const w=el('div');w.innerHTML=`<svg viewBox="0 0 100 90" width="100" height="90" role="img" aria-label="${a} and ${b} give ${c}"><g fill="none" stroke="currentColor" stroke-width="2"><circle cx="22" cy="20" r="17"/><circle cx="78" cy="20" r="17"/><path d="M30 35 42 54M70 35 58 54"/><rect x="24" y="54" width="52" height="32" rx="8"/></g><g fill="currentColor" font-size="18" font-weight="700" text-anchor="middle"><text x="22" y="26">${a}</text><text x="78" y="26">${b}</text><text x="50" y="76">${c}</text></g></svg>`;return w})))}
+ const num=v=>el('div','cell'+(v==='?'?' ask':''),String(v));
+ const group=(cols,vals)=>{const g=el('div','fig',...vals.map(v=>v===null?el('div'):num(v)));g.style.gridTemplateColumns=`repeat(${cols},44px)`;return g};
+ if(q.cross)box.append(el('div','figs',...q.cross.map(([t,r,b,l,c])=>group(3,[null,t,null,l,c,r,null,b,null]))));
+ if(q.box)box.append(el('div','figs',...q.box.map(v=>group(2,v))));
+ if(q.rows)box.append(el('div','figs',group(3,q.rows.flat())));
+ if(q.patch)box.append(el('div','figs',squares(q.patch.grid,30,q.patch)));
  if(q.cells){const ask=el('div','cell ask','?'),all=[...q.cells.map(c=>cellEl(c)),ask];
   if(q.lay=='flow')box.append(el('div','flow',...all));else{const g=el('div','grid',...all);g.style.gridTemplateColumns=`repeat(${q.lay},minmax(0,104px))`;box.append(g)}}
  return box}
-function options(q,state){const w=el('div','opts'+(q.cells&&q.o[q.a].length<4?' vis':''),...q.o.map((o,i)=>{const b=btn('',()=>state.pick(i),state.cls(i));b.append(el('b','','ABCD'[i]));
-  if(Array.isArray(o))b.append(...o.map(x=>svg(x,o.length>3?17:o.length>2?20:28)));else b.append(o);b.disabled=!!state.off?.(i);return b}));return w}
+function options(q,state){const w=el('div','opts'+(q.patch||q.cells&&q.o[q.a].length<4?' vis':''),...q.o.map((o,i)=>{const b=btn('',()=>state.pick(i),state.cls(i));b.append(el('b','','ABCD'[i]));
+  if(q.patch)b.append(squares(o.split('/'),22));else if(Array.isArray(o))b.append(...o.map(x=>svg(x,o.length>3?17:o.length>2?20:28)));else b.append(o);b.disabled=!!state.off?.(i);return b}));return w}
 
 function home(){clearInterval(timer);run=null;
  const m=S.mock;
@@ -55,7 +72,7 @@ function draw(){const q=run.qs[run.i],solved=run.tried.includes(q.a),bar=el('div
 
 function intro(){show(btn('‹ Home',home,'plain'),el('h1','','Mock test'),el('p','','Five parts with 10 questions each. Every part has its own timer. When the time ends, the next part starts.'),
  ...Object.values(TOPICS).map(([n,m])=>el('div','row',el('span','',n),el('span','mute',m+' minutes'))),el('p','mute','Have paper and a pencil ready. Answers are shown at the end.'),
- btn('Start part 1',()=>{S.mock={s:0,i:0,end:0,parts:Object.keys(TOPICS).map(k=>make(k,10,S.seen)),ans:[[],[],[],[],[]],sec:[]};startPart()},'primary'))}
+ btn('Start part 1',()=>{S.mock={s:0,i:0,end:0,parts:Object.keys(TOPICS).map(k=>make(k,10,S.seen,true)),ans:[[],[],[],[],[]],sec:[]};startPart()},'primary'))}
 function startPart(){const m=S.mock;m.i=0;m.end=Date.now()+Object.values(TOPICS)[m.s][1]*60000;save();runMock()}
 function finishPart(){const m=S.mock,[,min]=Object.values(TOPICS)[m.s];clearInterval(timer);m.sec[m.s]=Math.min(min*60,min*60-(m.end-Date.now())/1000);m.s++;m.end=0;save();m.s<5?pause():results()}
 function pause(){const m=S.mock;show(el('h1','',`Part ${m.s} finished`),el('p','',`Next: ${Object.values(TOPICS)[m.s][0]}. Take a breath and start when you are ready.`),btn(`Start part ${m.s+1}`,startPart,'primary'),btn('‹ Home',home,'plain'))}
@@ -80,7 +97,7 @@ function results(){const m=S.mock,parts=[];
   ...wrong.flatMap(({q,mine})=>[question(q),options(q,{pick(){},off:()=>true,cls:i=>i==q.a?'right':i===mine?'wrong':''}),el('div','note',q.why)]),
   btn('Back to the start',home,'primary'))}
 
-const HE={verbal:'אנלוגיות מילוליות',sentence:'השלמת משפטים',math:'חשיבה מתמטית',number:'סדרות מספרים',visual:'חשיבה חזותית'};
+const HE={verbal:'אנלוגיות מילוליות',sentence:'השלמת משפטים',math:'חשיבה מתמטית',number:'מספרים בצורות',visual:'חשיבה חזותית'};
 function parents(){const rows=Object.entries(HE).map(([k,n])=>{const s=S.stats[k];return el('div','q',el('b','',n),el('span','mute',s?`${Math.round(100*s.ok/s.n)}% נכון בניסיון ראשון · ${s.n} שאלות · בממוצע ${Math.round(s.sec/s.n)} שניות לשאלה`:'עוד לא תורגל'))});
  const weak=Object.keys(HE).filter(k=>S.stats[k]?.n>=10).sort((a,b)=>S.stats[a].ok/S.stats[a].n-S.stats[b].ok/S.stats[b].n)[0];
  let sure=false;const reset=btn('מחיקת כל ההתקדמות',()=>{if(!sure){sure=true;reset.textContent='לחיצה נוספת תמחק הכול';return}S={seen:{},stats:{},miss:[],mocks:[],mock:null};save();parents()},'plain');
